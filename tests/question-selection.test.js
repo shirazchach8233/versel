@@ -384,3 +384,61 @@ test('repeated start clicks cannot create overlapping quizzes',async()=>{
   assert.equal(calls,1);release();await pending;
   assert.equal(a.run('startingQuiz'),false);
 });
+
+
+test('Acts, Dates & Names uses only its medium bank, filters categories and excludes seen items',async()=>{
+  const a=app();
+  vm.runInContext(fs.readFileSync(require.resolve('../exam-essentials.js'),'utf8'),a.context);
+  a.run('allQuestions=window.CDPO_EXAM_ESSENTIALS.concat([{id:"outside",q:"Outside",s:"Other",o:["A","B"],a:0}]); quizProgressLoadedUsers.add(currentUser.id); fetchUserHistory=async()=>({lastSeen:new Map(),lastCorrect:new Map()});');
+  a.context.document.getElementById('es-count').value='10';
+  a.context.document.getElementById('es-category').value='Acts';
+  await a.run('startQuiz(true)');
+  assert.equal(a.run('quizState.questions.length'),10);
+  assert.equal(a.run('quizState.questions.every(q=>q.essentials&&q.category==="Acts")'),true);
+  assert.equal(a.run('quizState.negative'),false);
+  assert.equal(a.run('quizState.mode'),'practice');
+  const first=Array.from(a.run('quizState.questions.map(q=>q.id)'));
+  a.context.document.getElementById('es-count').value='all';
+  await a.run('startQuiz(true)');
+  assert.equal(a.run('quizState.questions.length'),a.run('window.CDPO_EXAM_ESSENTIALS.filter(q=>q.category==="Acts").length')-1);
+  assert.equal(a.run('quizState.questions.some(q=>q.id==="outside")'),false);
+  assert.equal(a.run('quizState.questions.some(q=>'+JSON.stringify(first)+'[0]===q.id)'),false);
+});
+
+test('medium essentials bank has balanced answer positions, unique IDs, authored choices and explanations',()=>{
+  const c={window:{}};vm.runInNewContext(fs.readFileSync(require.resolve('../exam-essentials.js'),'utf8'),c);
+  const rows=Array.from(c.window.CDPO_EXAM_ESSENTIALS);
+  assert.ok(rows.length>=300);
+  assert.equal(new Set(rows.map(q=>q.id)).size,rows.length);
+  assert.equal(new Set(rows.map(selection.key)).size,rows.length);
+  const distribution=[0,0,0,0];
+  for(const q of rows){
+    assert.equal(q.difficulty,'medium');assert.equal(q.o.length,4);assert.equal(new Set(q.o).size,4);
+    assert.ok(q.e.length>20);assert.ok(q.source.startsWith('https://'));assert.ok(q.a>=0&&q.a<4);distribution[q.a]++;
+  }
+  assert.ok(Math.max(...distribution)-Math.min(...distribution)<=1);
+  assert.ok(rows.filter(q=>q.category==='Acts').length>=40);
+  assert.ok(rows.filter(q=>q.category==='Dates & Years').length>=100);
+  assert.ok(rows.filter(q=>q.category==='Names & Authors').length>=200);
+  assert.equal(new Set(rows.filter(q=>q.syllabusModule).map(q=>q.syllabusModule)).size,21);
+  assert.ok(rows.slice(0,78).every((q,i)=>q.id==='essentials-2026-'+String(i+1).padStart(3,'0')));
+  assert.match(html,/exam-essentials\.js/);
+  assert.match(html,/!q\.essentials/);
+});
+
+
+test('essentials setup counts come from the loaded bank and allows a complete revision set',()=>{
+  const a=app();
+  vm.runInContext(fs.readFileSync(require.resolve('../exam-essentials.js'),'utf8'),a.context);
+  a.run('allQuestions=window.CDPO_EXAM_ESSENTIALS;');
+  const options=['all','Acts','Dates & Years','Names & Authors'].map(value=>({value}));
+  a.context.document.getElementById('es-category').options=options;
+  a.run('updateEssentialsCounts()');
+  const rows=a.context.window.CDPO_EXAM_ESSENTIALS;
+  assert.equal(a.context.document.getElementById('essentials-total-count').textContent,rows.length);
+  for(const option of options){
+    const count=rows.filter(q=>option.value==='all'||q.category===option.value).length;
+    assert.ok(option.textContent.endsWith('('+count+' questions)'));
+  }
+  assert.match(html,/<option value="300">Up to 300<\/option>/);
+});

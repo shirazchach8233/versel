@@ -536,6 +536,12 @@ tr:hover td{background:#f8fafc}
 <div id="screen-quiz-setup" class="screen">
   <div class="main-wrap" style="max-width:700px">
     <div class="page-title">✏️ Configure Your Quiz</div>
+    <section class="card retake-entry" aria-labelledby="essentials-entry-title">
+      <span id="essentials-entry-count" class="chip chip-blue">Medium difficulty</span>
+      <h2 id="essentials-entry-title">📚 Acts, Dates &amp; Names</h2>
+      <p class="text-muted">Focus on important syllabus Acts, commencement dates, landmark years, authors and theorists. Includes matching and chronology questions with explanations.</p>
+      <button class="btn btn-primary" onclick="showScreen('exam-essentials-setup')">Open Acts, Dates &amp; Names →</button>
+    </section>
     <section class="card retake-entry" aria-labelledby="retake-entry-title">
       <div><span class="chip chip-red">Personal revision</span><h2 id="retake-entry-title">↻ Wrong Answers Retake Quiz</h2><p class="text-muted">Turn past mistakes into progress. Practise questions you answered incorrectly, and clear them by answering correctly.</p></div>
       <button class="btn btn-primary" onclick="showScreen('wrong-answers-setup')">Open Retake Quiz →</button>
@@ -575,6 +581,21 @@ tr:hover td{background:#f8fafc}
       </div>
       <p class="text-muted">Quizzes draw from new questions. Hints, correct answers, and explanations stay hidden until you submit. In Advanced Practice with Practice mode selected, your first choice is final.</p>
       <button class="btn btn-primary btn-block" onclick="startQuiz()" style="margin-top:8px">Start Quiz →</button>
+    </div>
+  </div>
+</div>
+
+<div id="screen-exam-essentials-setup" class="screen">
+  <div class="main-wrap" style="max-width:700px">
+    <div class="flex-between mb-16"><h1 class="page-title" style="margin-bottom:0">📚 Acts, Dates &amp; Names</h1><button class="btn btn-ghost btn-sm" onclick="showScreen('quiz-setup')">← Quiz</button></div>
+    <div class="card">
+      <span class="chip chip-blue">Medium difficulty · Syllabus revision</span>
+      <p class="text-muted" style="margin:14px 0;line-height:1.6"><span id="essentials-total-count"></span> medium questions across the syllabus: named Acts and related laws, programme and institution dates, authors, books, discoveries, theorists and scheme names. Original-language and translated book dates are distinguished. Each question is labelled by its syllabus module.</p>
+      <div class="form-group"><label for="es-category">Focus area</label><select id="es-category"><option value="all">Mixed revision</option><option value="Acts">Important Acts</option><option value="Dates &amp; Years">Dates &amp; Years</option><option value="Names &amp; Authors">Names, Authors &amp; Schemes</option></select></div>
+      <div class="form-group"><label for="es-count">Number of questions</label><select id="es-count"><option value="10">Up to 10</option><option value="25" selected>Up to 25</option><option value="50">Up to 50</option><option value="100">Up to 100</option><option value="200">Up to 200</option><option value="300">Up to 300</option><option value="all">All remaining questions</option></select></div>
+      <p class="text-muted mb-16">No timer or negative marking. Your answers stay editable until submission. Explanations appear after submission. Completed questions stay out of new sets; mistakes are available in Wrong Answers Retake Quiz.</p>
+      <p class="text-muted mb-16">Date check: the Probation of Offenders Act is 1958 despite the syllabus typo. The historical Juvenile Justice Act, 2000 and its 2015 replacement are tested separately.</p>
+      <button class="btn btn-primary btn-block" onclick="startQuiz(true)">Start Acts, Dates &amp; Names Quiz →</button>
     </div>
   </div>
 </div>
@@ -942,6 +963,7 @@ tr:hover td{background:#f8fafc}
 
 <script src="question-selection.js"></script>
 <script src="wrong-answer-retake.js"></script>
+<script src="exam-essentials.js?v=2"></script>
 <script src="exam-countdown.js?v=3"></script>
 <script src="previous-year-036-2022-1.js"></script>
 <script src="previous-year-036-2022-2.js"></script>
@@ -1313,7 +1335,7 @@ let lastActivityAt=Date.now(),inactivityWarned=false,inactivityCheckInterval=nul
 const INACTIVITY_LIMIT_MS=60*60*1000; // auto-logout after 60 minutes of no activity
 const INACTIVITY_WARN_LEAD_MS=60*1000; // warn 1 minute before logout
 const PAGE_LABELS={login:'Login',setup:'Setup',dashboard:'Home','study-setup':'Study',study:'Study',
-  'quiz-setup':'Quiz Setup','wrong-answers-setup':'Wrong Answers Retake',quiz:'Quiz',results:'Results',progress:'Progress',admin:'Admin',review:'Review Mistakes','admin-user':'Admin · User Progress',syllabus:'Syllabus','pyq-setup':'Previous Year Exam','pyq-exam':'Previous Year Exam','pyq-results':'Previous Year Results'};
+  'quiz-setup':'Quiz Setup','exam-essentials-setup':'Acts, Dates & Names','wrong-answers-setup':'Wrong Answers Retake',quiz:'Quiz',results:'Results',progress:'Progress',admin:'Admin',review:'Review Mistakes','admin-user':'Admin · User Progress',syllabus:'Syllabus','pyq-setup':'Previous Year Exam','pyq-exam':'Previous Year Exam','pyq-results':'Previous Year Results'};
 
 const TOPIC_ICONS={
   'Child Development':'👶','Extension & Community Dev':'🌾','Facts about India':'🇮🇳',
@@ -1649,7 +1671,7 @@ async function loadQuestions(){
   try{
     const r=await fetchQuestionBank();
     const advanced=(window.CDPO_ADVANCED_QUESTIONS||[]).map(q=>({...q}));
-    let data=(await r.json()).concat(advanced);
+    let data=(await r.json()).concat(advanced,(window.CDPO_EXAM_ESSENTIALS||[]).map(q=>({...q})));
     // Apply any admin-corrected overrides (from flagged-question reviews) on top of the base bank
     try{
       const overrides=await sbGet('question_overrides','select=*');
@@ -1677,7 +1699,7 @@ async function loadQuestions(){
       existingQuestionKeys.add(key);return true;
     });
     // Advanced distractors are written for their specific cases.
-    const optionPool=[...data.filter(q=>!q.s.startsWith(ADVANCED_TOPIC_PREFIX)),...pyqQuestions,...generated];
+    const optionPool=[...data.filter(q=>!q.s.startsWith(ADVANCED_TOPIC_PREFIX)&&!q.essentials),...pyqQuestions,...generated];
     addSimilarOptions(optionPool,optionPool);
     allQuestions=data.concat(generated);
     advancedModuleQuestionCache.clear();
@@ -1702,7 +1724,21 @@ async function fetchQuestionBank(){
   return fetch(`questions.json?${bankVersion}`,{cache:'force-cache'});
 }
 
+function updateEssentialsCounts(){
+  const bank=allQuestions.filter(q=>q.essentials);
+  const badge=document.getElementById('essentials-entry-count');
+  const total=document.getElementById('essentials-total-count');
+  if(badge) badge.textContent='Medium difficulty · '+bank.length+' questions';
+  if(total) total.textContent=bank.length;
+  const select=document.getElementById('es-category');
+  if(select) Array.from(select.options||[]).forEach(option=>{
+    const labels={'all':'Mixed revision','Acts':'Important Acts','Dates & Years':'Dates & Years','Names & Authors':'Names, Authors & Schemes'};
+    const count=bank.filter(q=>option.value==='all'||q.category===option.value).length;
+    option.textContent=labels[option.value]+' ('+count+' questions)';
+  });
+}
 function populateTopics(){
+  updateEssentialsCounts();
   const topics=[...new Set(allQuestions.map(q=>q.s))].sort();
   renderStudyTopics();
   // Quiz topic select
@@ -1739,7 +1775,7 @@ function showScreen(name){
   document.getElementById('exam-countdown-wrap').hidden=['login','setup'].includes(name);
   // Highlight nav
   document.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active'));
-  const map={dashboard:'nb-dashboard','study-setup':'nb-study',study:'nb-study','quiz-setup':'nb-quiz','wrong-answers-setup':'nb-quiz',quiz:'nb-quiz',results:'nb-quiz',progress:'nb-progress',admin:'nb-admin','admin-user':'nb-admin','revision-setup':'nb-revision',syllabus:'nb-syllabus','pyq-setup':'nb-pyq','pyq-exam':'nb-pyq','pyq-results':'nb-pyq'};
+  const map={dashboard:'nb-dashboard','study-setup':'nb-study',study:'nb-study','quiz-setup':'nb-quiz','exam-essentials-setup':'nb-quiz','wrong-answers-setup':'nb-quiz',quiz:'nb-quiz',results:'nb-quiz',progress:'nb-progress',admin:'nb-admin','admin-user':'nb-admin','revision-setup':'nb-revision',syllabus:'nb-syllabus','pyq-setup':'nb-pyq','pyq-exam':'nb-pyq','pyq-results':'nb-pyq'};
   const navHighlight = name==='review' ? (reviewBackTarget==='admin-user'?'nb-admin':'nb-progress') : map[name];
   if(navHighlight) document.getElementById(navHighlight)?.classList.add('active');
   // Load screen data
@@ -2405,20 +2441,24 @@ async function fetchUserHistory(){
   return {lastSeen,lastCorrect};
 }
 
-async function startQuiz(){
+async function startQuiz(essentials=false){
   if(startingQuiz)return;
   startingQuiz=true;
   try{
     if(!quizProgressLoadedUsers.has(currentUser.id)&&!await loadQuizProgress()){
       throw new Error('Quiz progress could not be synchronized.');
     }
-    const topic=document.getElementById('qs-topic').value;
-    const count=parseInt(document.querySelector('input[name="qcount"]:checked').value);
-    const mode=document.querySelector('input[name="qmode"]:checked').value;
-    const negative=document.getElementById('qs-negative').checked;
-    const topicPool=topic==='advanced'
+    const topic=essentials?'essentials':document.getElementById('qs-topic').value;
+    const requested=document.getElementById('es-count')?.value;
+    const count=essentials?(requested==='all'?Number.MAX_SAFE_INTEGER:Number(requested)):parseInt(document.querySelector('input[name="qcount"]:checked').value);
+    const mode=essentials?'practice':document.querySelector('input[name="qmode"]:checked').value;
+    const negative=essentials?false:document.getElementById('qs-negative').checked;
+    const category=essentials?document.getElementById('es-category').value:'all';
+    const topicPool=essentials
+      ? allQuestions.filter(q=>q.essentials&&(category==='all'||q.category===category))
+      : topic==='advanced'
       ? allQuestions.filter(q=>q.s.startsWith(ADVANCED_TOPIC_PREFIX))
-      : allQuestions.filter(q=>topic==='all'||q.s===topic);
+      : allQuestions.filter(q=>!q.essentials&&(topic==='all'||q.s===topic));
     const pool=QuestionSelection.unique(topicPool);
     if(!pool.length){alert('No questions are available for this topic.');return;}
     const history=await fetchUserHistory();
@@ -2433,11 +2473,11 @@ async function startQuiz(){
     }
     // Use a shorter quiz near exhaustion instead of repeating correct questions.
     const questions=shuffleArr(eligible).slice(0,count);
-    if(questions.length<count)alert(`Only ${questions.length} eligible questions remain. This quiz will contain ${questions.length} questions.`);
+    if(count!==Number.MAX_SAFE_INTEGER&&questions.length<count)alert(`Only ${questions.length} eligible questions remain. This quiz will contain ${questions.length} questions.`);
 
     if(quizState?.timerInterval)clearInterval(quizState.timerInterval);
-    const topicLabel=topic==='advanced'?ADVANCED_QUIZ_LABEL:topic==='all'?'Full Syllabus':topic;
-    quizState={questions,answers:new Array(questions.length).fill(-1),currentIdx:0,startTime:Date.now(),topic:topicLabel,mode,negative,timerInterval:null,isRevision:false,histMap:null};
+    const topicLabel=essentials?'Acts, Dates & Names · '+(category==='all'?'Mixed revision':category):topic==='advanced'?ADVANCED_QUIZ_LABEL:topic==='all'?'Full Syllabus':topic;
+    quizState={questions,answers:new Array(questions.length).fill(-1),currentIdx:0,startTime:Date.now(),topic:topicLabel,mode,negative,timerInterval:null,isRevision:false,isEssentials:essentials,histMap:null};
     document.getElementById('quiz-topic-label').textContent=quizState.topic;
     buildPalette();
     renderQuizQuestion();
@@ -2491,6 +2531,8 @@ async function startRevision(){
 
 function buildPalette(){
   const pal=document.getElementById('quiz-palette');
+  pal.style.maxHeight=quizState.isEssentials?'150px':'';
+  pal.style.overflowY=quizState.isEssentials?'auto':'';
   pal.innerHTML=quizState.questions.map((_,i)=>
     `<button class="pal-btn ${i===quizState.currentIdx?'current':''} ${quizState.answers[i]>=0?'answered':''}" onclick="jumpToQ(${i})">${i+1}</button>`
   ).join('');
@@ -2652,8 +2694,8 @@ function showResults(correct,wrong,skipped,score,pct,questions,answers,dur,saveF
     if(newRevBtn) newRevBtn.style.display='none';
   }
   if(newQuizBtn){
-    newQuizBtn.textContent=quizState.isWrongRetake?'↻ Retake More Wrong Answers':'🔁 New Quiz';
-    newQuizBtn.onclick=()=>showScreen(quizState.isWrongRetake?'wrong-answers-setup':'quiz-setup');
+    newQuizBtn.textContent=quizState.isWrongRetake?'↻ Retake More Wrong Answers':quizState.isEssentials?'↻ More Acts, Dates & Names':'🔁 New Quiz';
+    newQuizBtn.onclick=()=>showScreen(quizState.isWrongRetake?'wrong-answers-setup':quizState.isEssentials?'exam-essentials-setup':'quiz-setup');
   }
   showScreen('results');
 }
